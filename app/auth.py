@@ -7,17 +7,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.models.user import User as UserModel
-from app.config import SECRET_KEY, ALGORITHM
+from app.config import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+    ALGORITHM,
+    REFRESH_TOKEN_EXPIRE_DAYS,
+    SECRET_KEY,
+)
 from app.db_depends import get_async_db
 
  
 # Создаём контекст для хеширования с использованием bcrypt
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
-REFRESH_TOKEN_EXPIRE_DAYS = 7
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="users/token")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/users/token")
 
 def hash_password(password: str) -> str:
     """
@@ -82,7 +84,8 @@ async def get_current_user(token: str = Depends(oauth2_scheme),
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
 
         email: str | None = payload.get("sub")
-        if email is None:
+        token_type: str | None = payload.get("token_type")
+        if email is None or token_type != "access":
             raise credentials_exception
     except jwt.ExpiredSignatureError:
         raise HTTPException(
