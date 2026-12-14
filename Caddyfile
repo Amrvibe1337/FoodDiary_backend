@@ -1,0 +1,20 @@
+{$DOMAIN} {
+    encode zstd gzip
+
+    # Все запросы к API отправляем в FastAPI.
+    # Префикс /api удаляется перед передачей backend.
+    # Внешний запрос:
+    # https://fooddiary.example.com/api/users/token
+    # Внутренний запрос:
+    # http://backend:8000/users/token
+
+    handle_path /api/* {
+        reverse_proxy backend:8000
+    }
+
+    # Остальные запросы обслуживаем как статический сайт.
+    handle {
+        root * /srv
+        file_server
+    }
+}
