@@ -2,9 +2,14 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+AUTO_REASON_NO_PLAN = "no_plan"
 AUTO_REASON_MISSING_PROFILE_DATA = "missing_profile_data"
 AUTO_REASON_UNDER_19 = "under_19"
 AUTO_REASON_INVALID_PARAMETERS = "invalid_parameters"
+
+NUTRITION_PLAN_DISCLAIMER = (
+    "Расчёт является ориентировочным и не является медицинской рекомендацией"
+)
 
 MIN_ADULT_AGE = 19
 

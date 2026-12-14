@@ -37,6 +37,13 @@ FIELD_LABELS = {
     "post_id": "Пост",
     "comment_id": "Комментарий",
     "user_id": "Пользователь",
+    "birth_date": "Дата рождения",
+    "sex": "Пол",
+    "height_cm": "Рост",
+    "weight_kg": "Вес",
+    "activity_level": "Уровень активности",
+    "goal_mode": "Цель",
+    "manual": "Ручная норма",
 }
 
 DEFAULT_HTTP_DETAILS = {

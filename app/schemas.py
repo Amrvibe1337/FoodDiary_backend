@@ -9,11 +9,17 @@ from pydantic import (
     EmailStr,
     Field,
     StringConstraints,
+    field_validator,
     model_validator,
 )
 
+from app.utils.nutrition_plan import calculate_age
+
 
 RecipeCategory = Literal["mass", "loss", "balance"]
+Sex = Literal["male", "female"]
+ActivityLevel = Literal["low", "moderate", "high", "very_high"]
+GoalMode = Literal["maintain", "loss", "gain"]
 NameStr = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
@@ -80,6 +86,73 @@ class ProfileOut(BaseModel):
 
 class ProfileUpdate(BaseModel):
     name: UserNameStr
+
+
+class ManualNormIn(BaseModel):
+    calories: int = Field(ge=1, le=20000)
+    proteins: Decimal = Field(ge=0, le=2000)
+    fats: Decimal = Field(ge=0, le=2000)
+    carbs: Decimal = Field(ge=0, le=2000)
+
+
+class NutritionPlanUpdate(BaseModel):
+    birth_date: dt.date | None = None
+    sex: Sex | None = None
+    height_cm: Decimal | None = Field(default=None, ge=50, le=250)
+    weight_kg: Decimal | None = Field(default=None, ge=20, le=400)
+    activity_level: ActivityLevel | None = None
+    goal_mode: GoalMode | None = None
+    manual: ManualNormIn | None = None
+
+    @field_validator("birth_date")
+    @classmethod
+    def _validate_birth_date(cls, value: dt.date | None) -> dt.date | None:
+        if value is None:
+            return value
+        today = dt.date.today()
+        if value > today:
+            raise ValueError("значение не может быть в будущем")
+        if calculate_age(value, today) > 120:
+            raise ValueError("возраст не может превышать 120 лет")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_goal_mode(self):
+        if "goal_mode" in self.model_fields_set and self.goal_mode is None:
+            raise ValueError("Поле «Цель» не может быть пустым")
+        return self
+
+
+class NormOut(BaseModel):
+    calories: int
+    proteins: float
+    fats: float
+    carbs: float
+
+
+class NutritionPlanParameters(BaseModel):
+    birth_date: dt.date | None
+    sex: Sex | None
+    height_cm: float | None
+    weight_kg: float | None
+    activity_level: ActivityLevel | None
+    goal_mode: GoalMode
+
+
+class NutritionPlanOut(BaseModel):
+    date: dt.date
+    plan_since: dt.date | None
+    parameters: NutritionPlanParameters | None
+    auto: NormOut | None
+    manual: NormOut | None
+    active: Literal["auto", "manual"] | None
+    auto_unavailable_reason: Literal[
+        "no_plan",
+        "missing_profile_data",
+        "under_19",
+        "invalid_parameters",
+    ] | None
+    disclaimer: str
 
 
 class MealCreate(BaseModel):
