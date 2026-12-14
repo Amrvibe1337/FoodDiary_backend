@@ -1,6 +1,8 @@
 import asyncio
 import json
 import unittest
+from datetime import date
+from decimal import Decimal
 
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
@@ -22,6 +24,7 @@ from app.schemas import (
     RecipeStepIn,
     UserCreate,
 )
+from app.utils.nutrition_plan import calculate_auto_norm
 
 
 def messages(exc: ValidationError) -> list[str]:
@@ -141,6 +144,63 @@ class ErrorHandlerTests(unittest.TestCase):
         response = asyncio.run(http_exception_handler(None, exc))
         self.assertEqual(response.status_code, 404)
         self.assertEqual(json.loads(response.body)["detail"], "Не найдено")
+
+
+class NutritionPlanCalculationTests(unittest.TestCase):
+    def _base_kwargs(self, **overrides):
+        data = {
+            "on_date": date(2026, 1, 1),
+            "birth_date": date(1996, 1, 1),
+            "sex": "male",
+            "height_cm": Decimal("180"),
+            "weight_kg": Decimal("80"),
+            "activity_level": "moderate",
+            "goal_mode": "maintain",
+        }
+        data.update(overrides)
+        return data
+
+    def test_eer_all_sex_activity_combinations(self):
+        expected = {
+            ("male", "low"): (2726, "136.3", "90.9", "340.8"),
+            ("male", "moderate"): (2946, "147.3", "98.2", "368.3"),
+            ("male", "high"): (3126, "156.3", "104.2", "390.8"),
+            ("male", "very_high"): (3496, "174.8", "116.5", "437.0"),
+            ("female", "low"): (2341, "117.1", "78.0", "292.6"),
+            ("female", "moderate"): (2525, "126.3", "84.2", "315.6"),
+            ("female", "high"): (2664, "133.2", "88.8", "333.0"),
+            ("female", "very_high"): (2939, "147.0", "98.0", "367.4"),
+        }
+        for (sex, activity), values in expected.items():
+            with self.subTest(sex=sex, activity=activity):
+                result = calculate_auto_norm(
+                    **self._base_kwargs(sex=sex, activity_level=activity)
+                )
+                self.assertIsNone(result.reason)
+                self.assertIsNotNone(result.auto)
+                auto = result.auto
+                self.assertEqual(auto.calories, values[0])
+                self.assertEqual(auto.proteins, Decimal(values[1]))
+                self.assertEqual(auto.fats, Decimal(values[2]))
+                self.assertEqual(auto.carbs, Decimal(values[3]))
+
+    def test_goal_modes(self):
+        expected = {
+            "maintain": (2946, "147.3", "98.2", "368.3"),
+            "loss": (2651, "132.6", "88.4", "331.4"),
+            "gain": (3535, "176.8", "117.8", "441.9"),
+        }
+        for goal_mode, values in expected.items():
+            with self.subTest(goal_mode=goal_mode):
+                result = calculate_auto_norm(
+                    **self._base_kwargs(goal_mode=goal_mode)
+                )
+                self.assertIsNone(result.reason)
+                auto = result.auto
+                self.assertEqual(auto.calories, values[0])
+                self.assertEqual(auto.proteins, Decimal(values[1]))
+                self.assertEqual(auto.fats, Decimal(values[2]))
+                self.assertEqual(auto.carbs, Decimal(values[3]))
 
 
 if __name__ == "__main__":
