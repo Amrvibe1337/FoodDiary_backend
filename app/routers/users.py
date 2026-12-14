@@ -1,11 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from fastapi.security import OAuth2PasswordRequestForm
 
+from app.dependencies import DbSession
 from app.models.user import User as UserModel
 from app.schemas import UserCreate, User as UserSchema
-from app.db_depends import get_async_db
 from app.auth import hash_password, verify_password, create_access_token, create_refresh_token
 
 import jwt
@@ -48,7 +47,7 @@ def _clear_refresh_cookie(response: Response) -> None:
 def _refresh_email(request: Request) -> str:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate refresh token",
+        detail="Не удалось проверить токен обновления",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
@@ -70,15 +69,15 @@ def _refresh_email(request: Request) -> str:
 
 
 @router.post("/register", response_model=UserSchema, status_code=status.HTTP_201_CREATED)
-async def create_user(user: UserCreate, db: AsyncSession = Depends(get_async_db)):
+async def create_user(user: UserCreate, db: DbSession):
     """
-    Регистрирует нового пользователя с ролью 'user' или 'admin'.
+    Регистрирует нового пользователя с ролью 'user'.
     """
     # Проверка уникальности email
     result = await db.scalars(select(UserModel).where(UserModel.email == user.email))
     if result.first():
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                            detail="Email already registered")
+                            detail="Пользователь с такой электронной почтой уже зарегистрирован")
     
     # Создание объекта пользователя с хешированным паролем
     db_user = UserModel(
@@ -97,8 +96,8 @@ async def create_user(user: UserCreate, db: AsyncSession = Depends(get_async_db)
 @router.post("/token")
 async def login(
     response: Response,
+    db: DbSession,
     form_data: OAuth2PasswordRequestForm = Depends(),
-    db: AsyncSession = Depends(get_async_db),
 ):
     """
     Аутентифицирует пользователя: access-token возвращается в теле,
@@ -112,7 +111,7 @@ async def login(
     if not user or not verify_password(form_data.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
+            detail="Неверная электронная почта или пароль",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -127,7 +126,7 @@ async def login(
 async def refresh_token(
     request: Request,
     response: Response,
-    db: AsyncSession = Depends(get_async_db),
+    db: DbSession,
 ):
     """
     Ротирует refresh-куки и возвращает новый access-token.
@@ -139,7 +138,7 @@ async def refresh_token(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate refresh token",
+            detail="Не удалось проверить токен обновления",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -157,7 +156,7 @@ async def refresh_token(
 @router.post("/access-token")
 async def new_access_token(
     request: Request,
-    db: AsyncSession = Depends(get_async_db),
+    db: DbSession,
 ):
     """
     Возвращает новый access-token по refresh-куки.
@@ -169,7 +168,7 @@ async def new_access_token(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate refresh token",
+            detail="Не удалось проверить токен обновления",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

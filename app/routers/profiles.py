@@ -1,9 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import func, distinct, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user
-from app.db_depends import get_async_db
+from app.dependencies import CurrentUser, DbSession
 from app.models.user import User as UserModel
 from app.models.diary import DiaryEntry, Favorite
 from app.schemas import ProfileOut, ProfileStats, ProfileUpdate
@@ -40,8 +39,8 @@ async def _build_profile(user: UserModel, db: AsyncSession) -> ProfileOut:
 
 @router.get("/profile", response_model=ProfileOut)
 async def get_profile(
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     UC-03. Возвращает профиль: имя, email, дату регистрации и статистику
@@ -53,18 +52,13 @@ async def get_profile(
 @router.post("/profile", response_model=ProfileOut)
 async def update_profile(
     payload: ProfileUpdate,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     UC-03. Меняет имя пользователя. Email и роль через профиль не меняются.
     """
-    new_name = payload.name.strip()
-    if len(new_name) < 2:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Name must be at least 2 characters",
-        )
+    new_name = payload.name
 
     if new_name != current_user.name:
         current_user.name = new_name
@@ -76,8 +70,8 @@ async def update_profile(
 
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     UC-04. Удаляет аккаунт и все связанные данные.

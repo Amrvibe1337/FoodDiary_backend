@@ -5,11 +5,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import cors_origins
+from app.errors import register_error_handlers
 from app.routers import favorites, meals, posts, profiles, users, recipes, categories, products
 
 app = FastAPI(title="Food Diary - Дневник питания",
               version="0.1.0",
 )
+register_error_handlers(app)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,       # список, не "*"

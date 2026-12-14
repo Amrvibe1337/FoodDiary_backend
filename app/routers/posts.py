@@ -1,26 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user
-from app.db_depends import get_async_db
+from app.dependencies import CurrentUser, DbSession
 from app.models import Comment, Post, PostLike
 from app.models.user import User as UserModel
 from app.schemas import CommentCreate, CommentOut, LikeOut, PostCreate, PostOut
 
 router = APIRouter(prefix="/posts", tags=["posts"])
 
-POST_MAX_LENGTH = 500
-COMMENT_MAX_LENGTH = 300
-
 
 @router.get("", response_model=list[PostOut])
 async def list_posts(
+    current_user: CurrentUser,
+    db: DbSession,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
 ):
     """
     Лента постов: новые сверху. Автор, количество лайков и комментариев,
@@ -89,20 +85,13 @@ async def list_posts(
 @router.post("", response_model=PostOut, status_code=status.HTTP_201_CREATED)
 async def create_post(
     payload: PostCreate,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Создаёт пост. Текст обрезается, длина — от 1 до 500 символов.
     """
-    content = payload.content.strip()
-    if not content or len(content) > POST_MAX_LENGTH:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Post content must be from 1 to 500 characters",
-        )
-
-    post = Post(user_id=current_user.id, content=content)
+    post = Post(user_id=current_user.id, content=payload.content)
     db.add(post)
     await db.commit()
 
@@ -121,8 +110,8 @@ async def create_post(
 @router.delete("/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_post(
     post_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Удаляет пост. Доступно автору или администратору.
@@ -131,7 +120,7 @@ async def delete_post(
     if post is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
+            detail="Пост не найден",
         )
     _ensure_owner_or_admin(current_user, post.user_id)
 
@@ -143,8 +132,8 @@ async def delete_post(
 @router.put("/{post_id}/like", response_model=LikeOut)
 async def like_post(
     post_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Ставит лайк. Повторный вызов не создаёт второй лайк.
@@ -153,7 +142,7 @@ async def like_post(
     if post is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
+            detail="Пост не найден",
         )
 
     existing = await db.scalar(
@@ -175,8 +164,8 @@ async def like_post(
 @router.delete("/{post_id}/like", response_model=LikeOut)
 async def unlike_post(
     post_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Снимает лайк. Если лайка не было, ничего не меняет.
@@ -185,7 +174,7 @@ async def unlike_post(
     if post is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
+            detail="Пост не найден",
         )
 
     like = await db.scalar(
@@ -204,8 +193,8 @@ async def unlike_post(
 @router.get("/{post_id}/comments", response_model=list[CommentOut])
 async def list_comments(
     post_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Комментарии поста по порядку добавления.
@@ -213,7 +202,7 @@ async def list_comments(
     if await db.get(Post, post_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
+            detail="Пост не найден",
         )
 
     rows = (
@@ -246,8 +235,8 @@ async def list_comments(
 async def create_comment(
     post_id: int,
     payload: CommentCreate,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Добавляет комментарий. Текст обрезается, длина — от 1 до 300 символов.
@@ -255,17 +244,10 @@ async def create_comment(
     if await db.get(Post, post_id) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Post not found",
+            detail="Пост не найден",
         )
 
-    content = payload.content.strip()
-    if not content or len(content) > COMMENT_MAX_LENGTH:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Comment content must be from 1 to 300 characters",
-        )
-
-    comment = Comment(post_id=post_id, user_id=current_user.id, content=content)
+    comment = Comment(post_id=post_id, user_id=current_user.id, content=payload.content)
     db.add(comment)
     await db.commit()
 
@@ -286,8 +268,8 @@ async def create_comment(
 async def delete_comment(
     post_id: int,
     comment_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Удаляет комментарий поста. Доступно автору комментария или администратору.
@@ -301,7 +283,7 @@ async def delete_comment(
     if comment is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Comment not found",
+            detail="Комментарий не найден",
         )
     _ensure_owner_or_admin(current_user, comment.user_id)
 
@@ -314,7 +296,7 @@ def _ensure_owner_or_admin(user: UserModel, owner_id: int) -> None:
     if user.id != owner_id and user.role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not enough rights",
+            detail="Недостаточно прав",
         )
 
 

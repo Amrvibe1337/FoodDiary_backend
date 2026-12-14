@@ -1,9 +1,16 @@
 import datetime as dt
-from pydantic import BaseModel, Field, ConfigDict, EmailStr, StringConstraints
 from decimal import Decimal
 from datetime import datetime
 from typing import Annotated, Literal
-from fastapi import Form
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 
 RecipeCategory = Literal["mass", "loss", "balance"]
@@ -11,13 +18,29 @@ NameStr = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=255),
 ]
+UserNameStr = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=2, max_length=255),
+]
+PostContent = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+]
+CommentContent = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+]
+StepText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1),
+]
 
 class UserCreate(BaseModel):
     """
     Модель для регистрации нового пользователя
     """
-    name: str = Field(..., description="Имя и фамилия пользователя")
-    email: EmailStr = Field(..., description="Email пользователя")
+    name: UserNameStr
+    email: EmailStr = Field(..., description="Электронная почта пользователя")
     password: str = Field(..., min_length=8, description="Пароль (минимум 8 символов)")
 
 
@@ -26,17 +49,10 @@ class User(BaseModel):
     Модель для ответа после создания нового пользователя
     """
     id: int = Field(..., description="Уникальный идентификатор пользователя")
-    email: EmailStr = Field(..., description="Email пользователя")
+    email: EmailStr = Field(..., description="Электронная почта пользователя")
     role: str = Field(..., description="Роль: 'user'")
 
     model_config = ConfigDict(from_attributes=True)
-
-
-class RefreshTokenRequest(BaseModel):
-    """
-    Модель для создания(получения) refresh-токена 
-    """
-    refresh_token: str
 
 
 class ProfileStats(BaseModel):
@@ -63,9 +79,7 @@ class ProfileOut(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
-    # Проверку длины делаем вручную в эндпоинте, чтобы вернуть 400, а не 422
-    # (п. 7 ТЗ: некорректные данные — 400).
-    name: str = Field(max_length=255)
+    name: UserNameStr
 
 
 class MealCreate(BaseModel):
@@ -78,7 +92,26 @@ class MealCreate(BaseModel):
     date: dt.date
     product_id: int | None = None
     recipe_id: int | None = None
-    amount_grams: Decimal | None = None
+    amount_grams: Decimal | None = Field(default=None, gt=0, lt=5000)
+
+    @model_validator(mode="after")
+    def _validate_combination(self):
+        if self.type == "product":
+            if (
+                self.product_id is None
+                or self.amount_grams is None
+                or self.recipe_id is not None
+            ):
+                raise ValueError(
+                    "Для продукта нужны идентификатор продукта и количество граммов, а идентификатор рецепта передавать нельзя"
+                )
+        elif (
+            self.recipe_id is None
+            or self.product_id is not None
+            or self.amount_grams is not None
+        ):
+            raise ValueError("Для рецепта нужен только идентификатор рецепта")
+        return self
 
 
 class MealOut(BaseModel):
@@ -109,6 +142,14 @@ class FavoriteCreate(BaseModel):
 
     product_id: int | None = None
     recipe_id: int | None = None
+
+    @model_validator(mode="after")
+    def _validate_single_item(self):
+        if (self.product_id is None) == (self.recipe_id is None):
+            raise ValueError(
+                "Нужно передать ровно одно поле: продукт или рецепт"
+            )
+        return self
 
 
 class FavoriteProductOut(BaseModel):
@@ -162,7 +203,7 @@ class PostCreate(BaseModel):
     Текст нового поста.
     """
 
-    content: str
+    content: PostContent
 
 
 class PostOut(BaseModel):
@@ -185,7 +226,7 @@ class CommentCreate(BaseModel):
     Текст нового комментария.
     """
 
-    content: str
+    content: CommentContent
 
 
 class CommentOut(BaseModel):
@@ -219,7 +260,7 @@ class RecipeIngredientIn(BaseModel):
 
 class RecipeStepIn(BaseModel):
     step_number: int = Field(gt=0)
-    description: str = Field(min_length=1)
+    description: StepText
 
 
 class RecipeCreate(BaseModel):
@@ -230,6 +271,16 @@ class RecipeCreate(BaseModel):
     ingredients: list[RecipeIngredientIn] = Field(min_length=1)
     steps: list[RecipeStepIn] = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def _validate_composition(self):
+        product_ids = [item.product_id for item in self.ingredients]
+        if len(product_ids) != len(set(product_ids)):
+            raise ValueError("В ингредиентах повторяется продукт")
+        step_numbers = [item.step_number for item in self.steps]
+        if len(step_numbers) != len(set(step_numbers)):
+            raise ValueError("Номера шагов повторяются")
+        return self
+
 
 class RecipeUpdate(BaseModel):
     recipe_name: NameStr | None = None
@@ -238,6 +289,18 @@ class RecipeUpdate(BaseModel):
     image_path: str | None = None
     ingredients: list[RecipeIngredientIn] | None = Field(default=None, min_length=1)
     steps: list[RecipeStepIn] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_composition(self):
+        if self.ingredients is not None:
+            product_ids = [item.product_id for item in self.ingredients]
+            if len(product_ids) != len(set(product_ids)):
+                raise ValueError("В ингредиентах повторяется продукт")
+        if self.steps is not None:
+            step_numbers = [item.step_number for item in self.steps]
+            if len(step_numbers) != len(set(step_numbers)):
+                raise ValueError("Номера шагов повторяются")
+        return self
 
 
 class RecipeMacrosOut(BaseModel):

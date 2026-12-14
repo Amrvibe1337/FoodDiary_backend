@@ -1,18 +1,18 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user, get_current_admin
-from app.db_depends import get_async_db
-from app.models.food import Recipe, RecipeIngredient, RecipeStep, Product
-from app.models.diary import Favorite
-from app.models.user import User as UserModel
-from app.schemas import (
-    RecipeCreate, RecipeUpdate, RecipeOut, RecipeMacrosOut,
-    RecipeIngredientOut, RecipeStepOut, RecipeCategory,
+from app.dependencies import AdminUser, CurrentUser, DbSession
+from app.errors import field_label
+from app.models.food import Recipe, RecipeIngredient, RecipeStep
+from app.schemas import RecipeCreate, RecipeUpdate, RecipeOut, RecipeCategory
+from app.utils.nutrition import recipes_nutrition
+from app.utils.recipes_func import (
+    _load_options,
+    _serialize,
+    _load_recipe_full,
+    _favorite_ids,
+    _ensure_products_exist,
 )
-from app.utils.nutrition import recipes_nutrition 
-from app.utils.recipes_func import  _load_options, _serialize, _load_recipe_full, _favorite_ids, _validate_unique_ingredients, _validate_unique_steps, _ensure_products_exist 
 
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
@@ -21,10 +21,10 @@ router = APIRouter(prefix="/recipes", tags=["recipes"])
 
 @router.get("", response_model=list[RecipeOut])
 async def list_recipes(
+    current_user: CurrentUser,
+    db: DbSession,
     search: str | None = None,
     category: RecipeCategory | None = None,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
 ):
     """UC-10. Список рецептов с поиском и фильтром по категории."""
     stmt = select(Recipe).options(*_load_options())
@@ -52,8 +52,8 @@ async def list_recipes(
 @router.get("/{recipe_id}", response_model=RecipeOut)
 async def get_recipe(
     recipe_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """UC-11. Карточка рецепта."""
     recipe = await _load_recipe_full(db, recipe_id)
@@ -67,12 +67,10 @@ async def get_recipe(
 @router.post("", response_model=RecipeOut, status_code=status.HTTP_201_CREATED)
 async def create_recipe(
     payload: RecipeCreate,
-    current_admin: UserModel = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_async_db),
+    current_admin: AdminUser,
+    db: DbSession,
 ):
     """UC-21. Создание рецепта."""
-    _validate_unique_ingredients(payload.ingredients)
-    _validate_unique_steps(payload.steps)
     await _ensure_products_exist(db, [i.product_id for i in payload.ingredients])
 
     recipe = Recipe(
@@ -101,8 +99,8 @@ async def create_recipe(
 async def update_recipe(
     recipe_id: int,
     payload: RecipeUpdate,
-    current_admin: UserModel = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_async_db),
+    current_admin: AdminUser,
+    db: DbSession,
 ):
     """UC-21. Изменение рецепта. Если переданы ingredients/steps — полная замена."""
     recipe = await _load_recipe_full(db, recipe_id)
@@ -111,7 +109,7 @@ async def update_recipe(
         if field in payload.model_fields_set and getattr(payload, field) is None:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
-                f"{field} cannot be null",
+                f"Поле «{field_label([field])}» не может быть пустым",
             )
 
     if payload.recipe_name is not None:
@@ -124,13 +122,7 @@ async def update_recipe(
         recipe.image_path = payload.image_path
 
     if payload.ingredients is not None:
-        _validate_unique_ingredients(payload.ingredients)
         await _ensure_products_exist(db, [i.product_id for i in payload.ingredients])
-
-    if payload.steps is not None:
-        _validate_unique_steps(payload.steps)
-
-    if payload.ingredients is not None:
         recipe.ingredients.clear()
     if payload.steps is not None:
         recipe.steps.clear()
@@ -160,13 +152,13 @@ async def update_recipe(
 @router.delete("/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_recipe(
     recipe_id: int,
-    current_admin: UserModel = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_async_db),
+    current_admin: AdminUser,
+    db: DbSession,
 ):
     """UC-21. Удаление рецепта. Каскад по БД, дневник сохранит snapshot."""
     recipe = await db.get(Recipe, recipe_id)
     if recipe is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Рецепт не найден")
     await db.delete(recipe)
     await db.commit()
     return None

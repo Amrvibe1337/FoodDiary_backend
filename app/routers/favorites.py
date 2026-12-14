@@ -1,11 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import get_current_user
-from app.db_depends import get_async_db
+from app.dependencies import CurrentUser, DbSession
 from app.models import Favorite, Product, Recipe
 from app.models.user import User as UserModel
 from app.utils.nutrition import recipes_nutrition
@@ -21,8 +20,8 @@ router = APIRouter(prefix="/favorites", tags=["favorites"])
 
 @router.get("", response_model=list[FavoriteOut])
 async def list_favorites(
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Возвращает избранное текущего пользователя с данными каталога.
@@ -82,26 +81,20 @@ async def list_favorites(
 @router.post("", status_code=status.HTTP_204_NO_CONTENT)
 async def add_favorite(
     payload: FavoriteCreate,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Добавляет продукт или рецепт в избранное. Нужно ровно одно поле.
     Повторное добавление не считается ошибкой.
     """
     has_product = payload.product_id is not None
-    has_recipe = payload.recipe_id is not None
-    if has_product == has_recipe:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exactly one of product_id or recipe_id is required",
-        )
 
     if has_product:
         if await db.get(Product, payload.product_id) is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Product not found",
+                detail="Продукт не найден",
             )
         exists = await db.scalar(
             select(Favorite.id).where(
@@ -116,7 +109,7 @@ async def add_favorite(
         if await db.get(Recipe, payload.recipe_id) is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Recipe not found",
+                detail="Рецепт не найден",
             )
         exists = await db.scalar(
             select(Favorite.id).where(
@@ -138,8 +131,8 @@ async def add_favorite(
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_product_favorite(
     product_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Убирает продукт из избранного. Отсутствие записи не считается ошибкой.
@@ -151,8 +144,8 @@ async def remove_product_favorite(
 @router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_recipe_favorite(
     recipe_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Убирает рецепт из избранного. Отсутствие записи не считается ошибкой.
