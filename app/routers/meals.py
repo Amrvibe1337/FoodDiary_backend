@@ -1,12 +1,11 @@
 import datetime as dt
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user
-from app.db_depends import get_async_db
+from app.dependencies import CurrentUser, DbSession
 from app.models import DiaryEntry, Product, Recipe
 from app.models.user import User as UserModel
 from app.utils.nutrition import recipes_nutrition, round_nutrition
@@ -15,15 +14,13 @@ from app.schemas import MealCreate, MealOut
 router = APIRouter(prefix="/meals", tags=["meals"])
 
 HUNDRED = Decimal("100")
-ZERO = Decimal("0")
-MAX_GRAMS = Decimal("5000")
 
 
 @router.get("", response_model=list[MealOut])
 async def list_meals(
+    current_user: CurrentUser,
+    db: DbSession,
     entry_date: dt.date | None = Query(default=None, alias="date"),
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
 ):
     """
     Возвращает записи дневника текущего пользователя за указанный день.
@@ -44,8 +41,8 @@ async def list_meals(
 @router.post("", response_model=MealOut, status_code=status.HTTP_201_CREATED)
 async def create_meal(
     payload: MealCreate,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Добавляет запись в дневник. Название и КБЖУ считаются по каталогу,
@@ -54,7 +51,7 @@ async def create_meal(
     if payload.date > dt.date.today():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Date cannot be in the future",
+            detail="Дата не может быть в будущем",
         )
 
     if payload.type == "product":
@@ -70,8 +67,8 @@ async def create_meal(
 @router.delete("/{meal_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_meal(
     meal_id: int,
-    current_user: UserModel = Depends(get_current_user),
-    db: AsyncSession = Depends(get_async_db),
+    current_user: CurrentUser,
+    db: DbSession,
 ):
     """
     Удаляет запись дневника текущего пользователя.
@@ -86,7 +83,7 @@ async def delete_meal(
     if meal is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Meal not found",
+            detail="Запись дневника не найдена",
         )
 
     await db.delete(meal)
@@ -97,27 +94,11 @@ async def delete_meal(
 async def _product_meal(
     payload: MealCreate, user: UserModel, db: AsyncSession
 ) -> DiaryEntry:
-    if (
-        payload.product_id is None
-        or payload.amount_grams is None
-        or payload.recipe_id is not None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Product entry requires product_id and amount_grams only",
-        )
-
-    if not ZERO < payload.amount_grams < MAX_GRAMS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="amount_grams must be greater than 0 and less than 5000",
-        )
-
     product = await db.get(Product, payload.product_id)
     if product is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Product not found",
+            detail="Продукт не найден",
         )
 
     factor = payload.amount_grams / HUNDRED
@@ -139,21 +120,11 @@ async def _product_meal(
 async def _recipe_meal(
     payload: MealCreate, user: UserModel, db: AsyncSession
 ) -> DiaryEntry:
-    if (
-        payload.recipe_id is None
-        or payload.product_id is not None
-        or payload.amount_grams is not None
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Recipe entry requires recipe_id only",
-        )
-
     recipe = await db.get(Recipe, payload.recipe_id)
     if recipe is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Recipe not found",
+            detail="Рецепт не найден",
         )
 
     nutrition = await recipes_nutrition(db, [recipe.id])
@@ -161,7 +132,7 @@ async def _recipe_meal(
     if values is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Recipe has no ingredients",
+            detail="В рецепте нет ингредиентов",
         )
 
     calories, proteins, fats, carbs = values

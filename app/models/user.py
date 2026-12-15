@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 if TYPE_CHECKING:
-    from .diary import DiaryEntry, Favorite
+    from .diary import DiaryEntry, Favorite, NutritionPlan
     from .wall import Comment, Post, PostLike
 
 
@@ -35,6 +35,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
     favorites: Mapped[list[Favorite]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
+    nutrition_plans: Mapped[list[NutritionPlan]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
     )
     posts: Mapped[list[Post]] = relationship(

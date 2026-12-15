@@ -19,7 +19,7 @@ from app.db_depends import get_async_db
 # Создаём контекст для хеширования с использованием bcrypt
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/users/token")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/users/token", auto_error=False)
 
 def hash_password(password: str) -> str:
     """
@@ -62,7 +62,7 @@ def create_refresh_token(data: dict):
 
 
 # Проверка, что запросы выполняются только авторизованными пользователями
-async def get_current_user(token: str = Depends(oauth2_scheme),
+async def get_current_user(token: str | None = Depends(oauth2_scheme),
                            db: AsyncSession = Depends(get_async_db)):
     """
     Проверяет JWT и возвращает пользователя из базы
@@ -77,9 +77,15 @@ async def get_current_user(token: str = Depends(oauth2_scheme),
     """
     credentials_exception = HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
+            detail="Не удалось проверить учётные данные",
             headers={"WWW-Authenticate": "Bearer"},
             )
+    if token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Требуется авторизация",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
 
@@ -90,7 +96,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme),
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired",
+            detail="Срок действия токена истёк",
             headers={"WWW-Authenticate": "Bearer"},
         )
     except jwt.PyJWTError:
@@ -112,7 +118,7 @@ async def get_current_client(current_user: UserModel = Depends(get_current_user)
     """
     if current_user.role != "user":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Only user can perform this action")
+                            detail="Действие доступно только пользователю")
     return current_user
 
 
@@ -122,7 +128,7 @@ async def get_current_admin(current_user: UserModel = Depends(get_current_user))
     """
     if current_user.role != 'admin':
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Only admin can perform this action")
+                            detail="Действие доступно только администратору")
     return current_user
 
 
@@ -132,7 +138,7 @@ async def get_current_guest(current_user: UserModel = Depends(get_current_user))
     """
     if current_user.role != 'guest':
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Only guest can perform this action")
+                            detail="Действие доступно только гостю")
     
     return current_user
 
@@ -143,6 +149,6 @@ async def get_current_user_or_admin(current_user: UserModel = Depends(get_curren
     """
     if current_user.role not in ('user', 'admin'):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Only user or admin can perform this action")
+                            detail="Действие доступно только пользователю или администратору")
     
     return current_user
