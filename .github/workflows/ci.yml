@@ -100,7 +100,7 @@ jobs:
           ssh -i ~/.ssh/id_ed25519 \
           -o IdentitiesOnly=yes \
           -o StrictHostKeyChecking=yes \
-          "$VPS_USER@$VPS_HOST" 
+          "$VPS_USER@$VPS_HOST" \ 
           '
             set -e
             cd /opt/fooddiary/FoodDiary_backend
