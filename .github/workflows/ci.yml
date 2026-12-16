@@ -65,3 +65,47 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t fooddiary-backend:ci .
+
+  deploy:
+    name: Deploy backend to VPS
+    needs: test
+
+    # Деплой только после push в main.
+    # На Pull Request деплой не запускается.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy backend
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 \
+          -o IdentitiesOnly=yes \
+          -o StrictHostKeyChecking=yes \
+          "$VPS_USER@$VPS_HOST" 
+          '
+            set -e
+            cd /opt/fooddiary/FoodDiary_backend
+            git pull --ff-only origin main
+            docker compose up -d --build --wait backend
+            docker compose ps backend
+            docker image prune -f
+          '
