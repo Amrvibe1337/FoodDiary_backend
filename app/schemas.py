@@ -47,7 +47,16 @@ class UserCreate(BaseModel):
     """
     name: UserNameStr
     email: EmailStr = Field(..., description="Электронная почта пользователя")
-    password: str = Field(..., min_length=8, description="Пароль (минимум 8 символов)")
+    password: str = Field(
+        ..., min_length=8, max_length=20, description="Пароль (от 8 до 20 символов)"
+    )
+
+    @field_validator("password")
+    @classmethod
+    def _validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("значение слишком длинное (не более 72 байт)")
+        return value
 
 
 class User(BaseModel):
