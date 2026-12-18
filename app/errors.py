@@ -1,9 +1,12 @@
+import logging
 import re
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
 
 FIELD_LABELS = {
     "name": "Имя",
@@ -36,6 +39,7 @@ FIELD_LABELS = {
     "search": "Поиск",
     "post_id": "Пост",
     "comment_id": "Комментарий",
+    "meal_id": "Запись дневника",
     "user_id": "Пользователь",
     "birth_date": "Дата рождения",
     "sex": "Пол",
@@ -181,6 +185,51 @@ async def http_exception_handler(
     )
 
 
+async def unhandled_exception_handler(
+    request: Request, exc: Exception
+) -> JSONResponse:
+    logger.exception(
+        "Необработанная ошибка при обработке %s %s",
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Внутренняя ошибка сервера"},
+    )
+
+
+def _replace_validation_response(schema: dict) -> dict:
+    for path_item in schema.get("paths", {}).values():
+        if not isinstance(path_item, dict):
+            continue
+        for operation in path_item.values():
+            if not isinstance(operation, dict):
+                continue
+            responses = operation.get("responses")
+            if not isinstance(responses, dict) or "422" not in responses:
+                continue
+            validation_response = responses.pop("422")
+            if (
+                isinstance(validation_response, dict)
+                and validation_response.get("description") == "Validation Error"
+            ):
+                validation_response["description"] = "Ошибка валидации"
+            responses["400"] = validation_response
+    return schema
+
+
+def _install_openapi_validation_400(app: FastAPI) -> None:
+    original_openapi = app.openapi
+
+    def custom_openapi():
+        return _replace_validation_response(original_openapi())
+
+    app.openapi = custom_openapi
+
+
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(Exception, unhandled_exception_handler)
+    _install_openapi_validation_400(app)

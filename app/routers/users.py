@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.dependencies import DbSession
@@ -89,7 +90,14 @@ async def create_user(user: UserCreate, db: DbSession):
 
     # Добавление в сессию и сохранение в базе
     db.add(db_user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Пользователь с такой электронной почтой уже зарегистрирован",
+        ) from None
     return db_user
 
 
