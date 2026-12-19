@@ -21,7 +21,7 @@
 - Virtual environment (рекомендуется)
 - OS Linux (Ubuntu)
 - Docker engine
-## Установка и запуск без Docker и Nginx
+## Установка и запуск без Docker
 
 1. Клонируйте репозиторий:
    ```bash
