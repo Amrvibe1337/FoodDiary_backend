@@ -16,6 +16,7 @@ https://github.com/tenstenet/documens_oop
 - **JWT** — аутентификация и выдача токенов доступа.
 - **Pydantic** — валидация данных и работа со схемами.
 - **Docker и docker compose** - для контейнеризации сервисов
+- **GitHub Actions** — CI/CD
 
 ## Требования
 
@@ -23,6 +24,16 @@ https://github.com/tenstenet/documens_oop
 - Virtual environment (рекомендуется)
 - OS Linux (Ubuntu)
 - Docker engine
+
+## Возможности
+- Регистрация, вход и аутентификация пользователей.
+- Управление профилями и избранным.
+- Каталог продуктов и категорий.
+- Создание и просмотр рецептов.
+- Ведение дневника питания и управление приёмами пищи.
+- Публикации и комментарии.
+- Расчёт пищевой ценности и КБЖУ.
+
 ## Установка и запуск без Docker
 
 1. Клонируйте репозиторий:
@@ -63,6 +74,32 @@ https://github.com/tenstenet/documens_oop
    uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
    ```
    Приложение будет доступно по адресу: http://localhost:8000
+
+
+## Миграции и тесты
+
+Создание миграции:
+
+```bash
+alembic revision --autogenerate -m "migration description"
+```
+
+Применение миграций:
+
+```bash
+alembic upgrade head
+```
+
+Запуск тестов:
+
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+## CI/CD
+
+GitHub Actions выполняет проверки backend при push и pull request. После успешных проверок изменения, попавшие в `main`, автоматически разворачиваются на VPS.
 
 ## API Документация
 
